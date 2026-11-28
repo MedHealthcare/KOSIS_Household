@@ -32,7 +32,7 @@ HEALTH_NAMES = {
     "기타의료서비스": "기타의료서비스", "입원서비스": "입원서비스",
 }
 CONTEXT_NAMES = {x: x for x in ["소득", "가계지출", "소비지출", "처분가능소득", "가구원수", "가구주연령"]}
-TOTAL_NAMES = {"전체", "전체가구", "전가구", "총가구", "계", "합계", "총계", "전국"}
+TOTAL_NAMES = {"전체", "전체평균", "전체가구", "전가구", "총가구", "계", "합계", "총계", "전국"}
 MISSING = {"", "-", "—", "…", "...", "x", "X", "*", "..", "null", "None"}
 
 
@@ -190,14 +190,19 @@ def derive(rows):
     for key, observations in sorted(groups.items()):
         first = observations[0]
         sid = hashlib.sha256(json.dumps(key, ensure_ascii=False).encode()).hexdigest()[:16]
-        dims = [{"level": i, "code": str(first[f"C{i}"]), "name": first.get(f"C{i}_NM", str(first[f"C{i}"]))}
-                for i in range(1, 9) if first.get(f"C{i}")]
-        category = HEALTH_NAMES.get(norm(first["ITM_NM"]))
-        context = CONTEXT_NAMES.get(norm(first["ITM_NM"]))
+        # In this table ITM is the household type, C1 the consumption band,
+        # and C2 the household account measure (health, income, etc.).
+        dims = [{"level": 1, "code": str(first["C1"]), "name": first["C1_NM"]},
+                {"level": 0, "code": str(first["ITM_ID"]), "name": first["ITM_NM"]}]
+        dims += [{"level": i, "code": str(first[f"C{i}"]), "name": first.get(f"C{i}_NM", str(first[f"C{i}"]))}
+                 for i in range(3, 9) if first.get(f"C{i}")]
+        measure = first["C2_NM"]
+        category = HEALTH_NAMES.get(norm(measure))
+        context = CONTEXT_NAMES.get(norm(measure))
         unit = str(first.get("UNIT_NM", ""))
         factor = currency_factor(unit)
-        label = " / ".join([first["ITM_NM"], *[d["name"] for d in dims]])
-        base = {"id": sid, "item_id": first["ITM_ID"], "item": first["ITM_NM"], "category": category,
+        label = " / ".join([measure, *[d["name"] for d in dims]])
+        base = {"id": sid, "item_id": first["C2"], "item": measure, "category": category,
                 "context": context, "group_id": "|".join(f"{d['level']}:{d['code']}" for d in dims),
                 "group": " / ".join(d["name"] for d in dims), "dimensions": dims, "unit": unit,
                 "label": label, "is_overall": is_total(dims), "health_related": category is not None}
@@ -350,7 +355,7 @@ def save(records, source_meta=None, root=ROOT):
     metadata = {"table_id": TABLE_ID, "table_name": rows[0].get("TBL_NM", "가계동향조사"), "source_url": SOURCE_URL,
                 "retrieved_at_utc": datetime.now(timezone.utc).isoformat(), "first_period": periods[0], "latest_period": periods[-1],
                 "period_count": len(periods), "observation_count": len(rows), "series_count": len(summaries),
-                "health_observation_count": sum(norm(r["ITM_NM"]) in HEALTH_NAMES for r in rows),
+                "health_observation_count": sum(norm(r["C2_NM"]) in HEALTH_NAMES for r in rows),
                 "frequency": "Q", "verified_live_api": source_meta is not None,
                 "annual_method": "4개 분기 모두 수치가 있는 해의 분기 단순평균(가공값). KOSIS 공식 연간 추정치와 다를 수 있음.",
                 "per_member_method": "가구당 평균 보건지출 ÷ 평균 가구원수(평균의 비율)",
@@ -361,7 +366,7 @@ def save(records, source_meta=None, root=ROOT):
         stage = Path(temp)
         data = stage / "data"
         write_csv(data / "kosis_all_observations.csv", rows)
-        write_csv(data / "kosis_health_observations.csv", [r for r in rows if norm(r["ITM_NM"]) in HEALTH_NAMES])
+        write_csv(data / "kosis_health_observations.csv", [r for r in rows if norm(r["C2_NM"]) in HEALTH_NAMES])
         write_csv(data / "derived_metrics.csv", summaries)
         write_csv(data / "annual_summary.csv", annual)
         write_csv(data / "quarterly_metrics.csv", quarterly)

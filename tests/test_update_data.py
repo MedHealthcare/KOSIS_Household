@@ -14,7 +14,7 @@ spec.loader.exec_module(app)
 
 def fixture():
     items = [
-        ("T110", "06. 보건", 100, "원"), ("T111", "의약품", 20, "원"),
+        ("N", "06. 보건", 100, "원"), ("N1", "의약품", 20, "원"),
         ("T112", "의료용 소모품", 5, "원"), ("T113", "보건의료용품 및 기구", 5, "원"),
         ("T114", "외래의료서비스", 30, "원"), ("T115", "치과서비스", 10, "원"),
         ("T116", "기타의료서비스", 5, "원"), ("T117", "입원서비스", 25, "원"),
@@ -24,12 +24,12 @@ def fixture():
     rows = []
     for year in (2019, 2020):
         for q in (1, 2, 3, 4):
-            for group, name in (("Q0", "전체"), ("Q1", "100만원 미만")):
+            for group, name in (("Q0", "전체 평균"), ("Q1", "100만원 미만")):
                 for iid, item, value, unit in items:
                     scale = 1.1 if year == 2020 and unit == "원" else 1
                     rows.append({"ORG_ID": "101", "TBL_ID": app.TABLE_ID, "TBL_NM": "SYNTHETIC TEST ONLY",
-                                 "ITM_ID": iid, "ITM_NM": item, "C1": group, "C1_NM": name,
-                                 "C2": "N", "C2_NM": "전체가구", "UNIT_NM": unit,
+                                 "ITM_ID": "T110", "ITM_NM": "전체가구", "C1": group, "C1_NM": name,
+                                 "C2": iid, "C2_NM": item, "UNIT_NM": unit,
                                  "PRD_SE": "Q", "PRD_DE": f"{year}{q:02}", "DT": str(value*scale)})
     return rows
 
@@ -100,14 +100,20 @@ class PipelineTests(unittest.TestCase):
         self.assertAlmostEqual(latest["share_consumption_pct"], 10)
 
     def test_missing_overall_fails_instead_of_choosing_first_item(self):
-        rows = [r for r in fixture() if r["ITM_ID"] != "T110"]
+        rows = [r for r in fixture() if r["C2"] != "N"]
         with self.assertRaisesRegex(ValueError, "유일"):
             app.derive(app.tidy_rows(rows))
 
     def test_missing_health_detail_is_not_silently_omitted(self):
-        rows = [r for r in fixture() if r["ITM_ID"] != "T111"]
+        rows = [r for r in fixture() if r["C2"] != "N1"]
         with self.assertRaisesRegex(ValueError, "의약품"):
             app.derive(app.tidy_rows(rows))
+
+    def test_actual_table_axes_are_preserved(self):
+        _, _, _, _, primary = app.derive(app.tidy_rows(fixture()))
+        self.assertEqual(primary["item_id"], "N")
+        self.assertEqual(primary["item"], "06. 보건")
+        self.assertEqual(primary["group_id"], "1:Q0|0:T110")
 
     def test_metadata_chunks_all_available_years(self):
         client = app.KosisClient("synthetic-test-key")
