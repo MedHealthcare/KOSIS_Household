@@ -60,7 +60,7 @@ def period_info(row):
     if match:
         year, quarter = int(match[1]), int(match[2] or match[3])
         return f"{year}Q{quarter}", year, quarter
-    match = re.fullmatch(r"((?:19|20)\d{2})\s*(?:Q|[-./년])\s*0?([1-4])(?:\s*분기)?", text, re.I)
+    match = re.fullmatch(r"((?:19|20)\d{2})\s*(?:Q|[-./년]|\s)\s*0?([1-4])(?:\s*/\s*4|\s*분기)?", text, re.I)
     if match:
         return f"{match[1]}Q{match[2]}", int(match[1]), int(match[2])
     raise ValueError(f"분기 형식이 올바르지 않습니다: {text[:30]}")
@@ -108,14 +108,19 @@ class KosisClient:
     def collect(self):
         metadata = self.get("statisticsData.do", method="getMeta", type="PRD", detail="Y")
         available = set()
+        frequency = ""
         for entry in metadata:
             fields = {re.sub(r"[^A-Z]", "", k.upper()): v for k, v in entry.items()}
-            if str(fields.get("PRDSE", "")).strip().upper() not in {"Q", "분기", "분기별"}:
+            if "PRDSE" in fields:
+                frequency = str(fields["PRDSE"]).strip().upper()
+            if frequency not in {"Q", "분기", "분기별"}:
                 continue
             # Some tables return PRD_DE, others return STRT_PRD_DE/END_PRD_DE.
             for name in ("PRDDE", "STRTPRDDE", "STARTPRDDE", "ENDPRDDE"):
                 for value in re.findall(r"(?<!\d)((?:19|20)\d{2}0[1-4])(?!\d)", str(fields.get(name, ""))):
                     available.add(value)
+                for year, quarter in re.findall(r"(?<!\d)((?:19|20)\d{2})\s*(?:Q|[-./년]|\s)\s*0?([1-4])(?:\s*/\s*4|\s*분기)?(?!\d)", str(fields.get(name, "")), re.I):
+                    available.add(f"{year}{int(quarter):02}")
         if not available:
             preview = [{k: str(v)[:120] for k, v in row.items() if "PRD" in k.upper()} for row in metadata[:5]]
             raise RuntimeError("수록정보에서 분기 수록기간을 확인하지 못했습니다. 공개 기간 필드: " + redact(json.dumps(preview, ensure_ascii=False), self.key))
@@ -127,7 +132,7 @@ class KosisClient:
             batch = self.get("Param/statisticsParameterData.do", method="getList", itmId="ALL",
                              objL1="ALL", objL2="ALL", prdSe="Q", startPrdDe=start, endPrdDe=end)
             records.extend(batch)
-            print(f"KOSIS {start}–{end}: {len(batch):,} observations; credential accepted")
+            print(f"KOSIS {start}–{end}: {len(batch):,} observations")
         return records, {"period_response": metadata, "first_requested": first, "last_requested": last}
 
 
@@ -138,7 +143,7 @@ def series_key(row):
 def tidy_rows(records):
     rows, seen = [], {}
     for source in records:
-        if source.get("TBL_ID") != TABLE_ID or source.get("PRD_SE") != "Q":
+        if source.get("TBL_ID") != TABLE_ID or source.get("PRD_SE") not in {"Q", "분기", "분기별"}:
             raise ValueError("통계표 또는 주기가 요청한 DT_1L9U106 분기자료와 다릅니다.")
         if not source.get("ITM_ID") or not source.get("ITM_NM"):
             raise ValueError("항목 코드 또는 항목명이 없는 관측값이 있습니다.")

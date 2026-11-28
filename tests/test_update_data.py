@@ -36,7 +36,7 @@ def fixture():
 
 class PipelineTests(unittest.TestCase):
     def test_kosis_official_quarter_format(self):
-        for text in ("201901", "20191", "2019Q1", "2019-01"):
+        for text in ("201901", "20191", "2019Q1", "2019-01", "2019 1/4", "2019.1/4"):
             self.assertEqual(app.period_info({"PRD_DE": text}), ("2019Q1", 2019, 1))
         with self.assertRaises(ValueError):
             app.period_info({"PRD_DE": "201905"})
@@ -123,6 +123,14 @@ class PipelineTests(unittest.TestCase):
     def test_metadata_start_and_end_period_fields(self):
         client = app.KosisClient("synthetic-test-key")
         metadata = [{"PRD_SE": "Q", "STRT_PRD_DE": "201901", "END_PRD_DE": "202004"}]
+        with patch.object(client, "get", side_effect=[metadata, fixture()[:88], fixture()[88:]]):
+            records, source = client.collect()
+            self.assertEqual(source["first_requested"], "201901")
+            self.assertEqual(source["last_requested"], "202004")
+
+    def test_live_metadata_separate_frequency_header_and_human_periods(self):
+        client = app.KosisClient("synthetic-test-key")
+        metadata = [{"PRD_SE": "분기"}, {"PRD_DE": "2019 1/4"}, {"PRD_DE": "2020 4/4"}]
         with patch.object(client, "get", side_effect=[metadata, fixture()[:88], fixture()[88:]]):
             records, source = client.collect()
             self.assertEqual(source["first_requested"], "201901")
