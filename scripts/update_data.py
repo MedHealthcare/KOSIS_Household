@@ -109,13 +109,16 @@ class KosisClient:
         metadata = self.get("statisticsData.do", method="getMeta", type="PRD", detail="Y")
         available = set()
         for entry in metadata:
-            if str(entry.get("PRD_SE", "")).upper() != "Q":
+            fields = {re.sub(r"[^A-Z]", "", k.upper()): v for k, v in entry.items()}
+            if str(fields.get("PRDSE", "")).strip().upper() not in {"Q", "분기", "분기별"}:
                 continue
-            # The API can return one period per entry or a list/range in PRD_DE.
-            for value in re.findall(r"(?<!\d)((?:19|20)\d{2}0[1-4])(?!\d)", str(entry.get("PRD_DE", ""))):
-                available.add(value)
+            # Some tables return PRD_DE, others return STRT_PRD_DE/END_PRD_DE.
+            for name in ("PRDDE", "STRTPRDDE", "STARTPRDDE", "ENDPRDDE"):
+                for value in re.findall(r"(?<!\d)((?:19|20)\d{2}0[1-4])(?!\d)", str(fields.get(name, ""))):
+                    available.add(value)
         if not available:
-            raise RuntimeError("수록정보에서 분기 수록기간을 확인하지 못했습니다. 임의 기간으로 대체하지 않고 중단합니다.")
+            preview = [{k: str(v)[:120] for k, v in row.items() if "PRD" in k.upper()} for row in metadata[:5]]
+            raise RuntimeError("수록정보에서 분기 수록기간을 확인하지 못했습니다. 공개 기간 필드: " + redact(json.dumps(preview, ensure_ascii=False), self.key))
         first, last = min(available), max(available)
         records = []
         for year in range(int(first[:4]), int(last[:4]) + 1):

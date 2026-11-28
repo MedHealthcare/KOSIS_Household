@@ -120,6 +120,14 @@ class PipelineTests(unittest.TestCase):
             self.assertEqual(mocked.call_args_list[1].kwargs["startPrdDe"], "201901")
             self.assertEqual(len(records), len(fixture()))
 
+    def test_metadata_start_and_end_period_fields(self):
+        client = app.KosisClient("synthetic-test-key")
+        metadata = [{"PRD_SE": "Q", "STRT_PRD_DE": "201901", "END_PRD_DE": "202004"}]
+        with patch.object(client, "get", side_effect=[metadata, fixture()[:88], fixture()[88:]]):
+            records, source = client.collect()
+            self.assertEqual(source["first_requested"], "201901")
+            self.assertEqual(source["last_requested"], "202004")
+
     def test_atomic_outputs_and_coverage(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
