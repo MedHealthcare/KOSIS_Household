@@ -36,10 +36,13 @@ jobs:
           KOSIS_API_KEY: ${{ secrets.KOSIS_API_KEY }}
         run: python scripts/update_data.py
       - name: Commit data snapshot
+        if: always()
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add data docs/data docs/data.json
+          for path in data docs/data docs/data.json; do
+            if [ -e "$path" ]; then git add "$path"; fi
+          done
           if ! git diff --cached --quiet; then
             git commit -m 'Refresh KOSIS household health data [skip ci]'
             git push
@@ -52,14 +55,27 @@ jobs:
     needs: collect
     runs-on: ubuntu-latest
     permissions:
+      contents: read
       pages: write
       id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      - uses: actions/checkout@v4
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
       - name: Deploy dashboard
         id: deployment
         uses: actions/deploy-pages@v4
+      - name: Verify published data and rendered dashboard
+        env:
+          SITE_URL: ${{ steps.deployment.outputs.page_url }}
+        run: python scripts/verify_site.py --url "$SITE_URL"
+      - name: Keep dashboard preview
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dashboard-preview
+          path: /tmp/dashboard-preview.png
+          if-no-files-found: ignore

@@ -253,7 +253,10 @@ def derive(rows):
             series.append({**base, "points": points})
     overall = [s for s in series if s["category"] == "보건 전체" and s["is_overall"]]
     if len(overall) != 1:
-        raise ValueError(f"전국 전체가구·전체 소비구간의 보건 합계가 유일하지 않습니다({len(overall)}개). 분류명을 확인하세요.")
+        candidates = [{"item": s["item"], "group": s["group"], "dimensions": s["dimensions"]}
+                      for s in summaries if "보건" in s["item"]][:8]
+        raise ValueError(f"전국 전체가구·전체 소비구간의 보건 합계가 유일하지 않습니다({len(overall)}개). 공개 분류 확인: "
+                         + json.dumps(candidates, ensure_ascii=False))
     if any(p["value"] is not None and p["won"] is None for p in overall[0]["points"]):
         raise ValueError("보건 합계의 화폐 단위를 원 단위로 변환할 수 없습니다.")
     found_categories = {s["category"] for s in series if s["group_id"] == overall[0]["group_id"] and s["category"]}
@@ -325,6 +328,11 @@ def write_csv(path, rows):
 
 def save(records, source_meta=None, root=ROOT):
     rows = tidy_rows(records)
+    # Preserve a valid public API snapshot even if a later calculation fails.
+    for year in sorted({r["YEAR"] for r in rows}):
+        write_json(root / "data" / "raw" / f"quarterly-{year}.json", [r for r in records if period_info(r)[1] == year])
+    if source_meta:
+        write_json(root / "data" / "source_periods.json", source_meta)
     summaries, series, annual, quarterly, primary = derive(rows)
     periods = sorted({r["PERIOD"] for r in rows})
     expected = set()
@@ -352,8 +360,6 @@ def save(records, source_meta=None, root=ROOT):
     with tempfile.TemporaryDirectory(prefix="kosis-build-") as temp:
         stage = Path(temp)
         data = stage / "data"
-        for year in sorted({r["YEAR"] for r in rows}):
-            write_json(data / "raw" / f"quarterly-{year}.json", [r for r in records if period_info(r)[1] == year])
         write_csv(data / "kosis_all_observations.csv", rows)
         write_csv(data / "kosis_health_observations.csv", [r for r in rows if norm(r["ITM_NM"]) in HEALTH_NAMES])
         write_csv(data / "derived_metrics.csv", summaries)
