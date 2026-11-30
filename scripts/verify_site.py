@@ -17,6 +17,10 @@ class DashboardParser(HTMLParser):
         self.app_visible = False
         self.in_kpis = False
         self.kpi_text = []
+        self.analysis_depth = 0
+        self.analysis_cards = 0
+        self.analysis_text = []
+        self.analysis_period = None
 
     def handle_starttag(self, tag, attrs):
         attrs = dict(attrs)
@@ -24,14 +28,25 @@ class DashboardParser(HTMLParser):
             self.app_visible = "hidden" not in attrs
         if attrs.get("id") == "kpis":
             self.in_kpis = True
+        if attrs.get("id") == "basicAnalysis":
+            self.analysis_depth = 1
+            self.analysis_period = attrs.get("data-period")
+        elif self.analysis_depth and tag == "div":
+            self.analysis_depth += 1
+        if self.analysis_depth and "analysis-card" in attrs.get("class", "").split():
+            self.analysis_cards += 1
 
     def handle_endtag(self, tag):
         if self.in_kpis and tag == "section":
             self.in_kpis = False
+        if self.analysis_depth and tag == "div":
+            self.analysis_depth -= 1
 
     def handle_data(self, text):
         if self.in_kpis:
             self.kpi_text.append(text)
+        if self.analysis_depth:
+            self.analysis_text.append(text)
 
 
 def main():
@@ -48,7 +63,7 @@ def main():
             primary, meta = payload["primary"], payload["metadata"]
             assert primary["is_overall"] and primary["category"] == "보건 전체"
             assert primary["latest_won"] is not None and meta["verified_live_api"]
-            for asset in ("", "dashboard.js", "dashboard.css", "data/kosis_health_observations.csv"):
+            for asset in ("", "analysis.js", "dashboard.js", "dashboard.css", "data/kosis_health_observations.csv"):
                 with urlopen(base + asset, timeout=30) as response:
                     assert response.status == 200 and response.read(1)
             break
@@ -70,8 +85,12 @@ def main():
         expected = f"{primary['latest_won']:,.0f}원"
         assert dom.app_visible and expected in "".join(dom.kpi_text), "Rendered KPI does not match the KOSIS data."
         assert "KOSIS API 수집 확인" in result.stdout, "Dashboard reports an error after rendering."
+        analysis_text = "".join(dom.analysis_text)
+        assert dom.analysis_cards == 6 and dom.analysis_period == meta["latest_period"], "Basic analysis did not render six current-period comparisons."
+        assert expected in analysis_text and "NaN" not in analysis_text and "undefined" not in analysis_text, "Basic analysis contains an invalid amount."
         subprocess.run(flags + ["--screenshot=" + str(Path(args.screenshot).resolve()), base], capture_output=True, timeout=60, check=True)
         print("LIVE_BROWSER_OK: JavaScript rendered the expected national health KPI")
+        print("LIVE_ANALYSIS_OK: six analysis cards rendered for the current period with the expected national amount")
     else:
         print("LIVE_BROWSER_SKIPPED: Chrome unavailable; HTTP and data checks passed")
     if os.environ.get("GITHUB_STEP_SUMMARY"):

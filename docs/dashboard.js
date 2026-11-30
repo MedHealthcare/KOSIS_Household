@@ -45,11 +45,10 @@
     const summary=data.metrics.find(r=>r.group_id===group&&r.category==='보건 전체');
     $('kpis').innerHTML=[['월평균 보건지출',`${fmt(m.health_won)}원`,`${period} · 가구당`],['전년 동분기 대비',`${signed(m.yoy_pct)}%`,'같은 분기와 비교'],['소비지출 중 보건 비중',`${fmt(m.share_consumption_pct,2)}%`,'보건지출 ÷ 소비지출'],['월평균 × 12 환산',`${fmt(m.annualized_won)}원`,'연간 실측 총액과 다름']].map(([title,v,note])=>`<article class="card"><span class="label">${title}</span><div class="value">${v}</div><span class="label">${note}</span></article>`).join('');
     const year=Number(period.slice(0,4)),quarter=Number(period.slice(-1));
-    const prior=data.health_metrics.find(r=>r.group_id===group&&r.period===`${year-1}Q${quarter}`);
-    const shareDiff=valid(m.share_consumption_pct)&&valid(prior?.share_consumption_pct)?m.share_consumption_pct-prior.share_consumption_pct:null;
-    const driver=m.components.filter(c=>valid(c.contribution_yoy_pp)&&c.contribution_yoy_pp>0).sort((a,b)=>b.contribution_yoy_pp-a.contribution_yoy_pp)[0];
-    const change=valid(m.yoy_pct)?(m.yoy_pct===0?'보건지출은 전년 동분기와 같습니다.':`보건지출은 전년 동분기보다 ${fmt(Math.abs(m.yoy_pct),1)}% ${m.yoy_pct>0?'증가':'감소'}했습니다.`):'전년 동분기 관측값이 없어 증가율을 계산하지 않았습니다.';
-    $('insights').innerHTML=[['같은 분기 대비',change],['소비지출에서 차지하는 몫',valid(shareDiff)?`지출비중은 ${fmt(m.share_consumption_pct,2)}%로 전년보다 ${signed(shareDiff)}%p 변했습니다.`:'같은 분기의 소비지출 관측값이 필요합니다.'],['증가 기여도가 큰 항목',driver?`${driver.category}의 기여도는 ${signed(driver.contribution_yoy_pp)}%p입니다. 금액 변화를 분해한 결과입니다.`:'양의 기여도를 확인할 수 있는 세부 항목이 없습니다.']].map(([title,text])=>`<div><strong>${esc(title)}</strong><p>${esc(text)}</p></div>`).join('');
+    const analysis=HouseholdAnalysis.analyze(data,group,period);
+    $('analysisScope').textContent=`${year}년 ${quarter}분기 · ${m.group} · 보건 전체 기준`;
+    $('basicAnalysis').dataset.period=period;
+    $('basicAnalysis').innerHTML=HouseholdAnalysis.describe(analysis).map((card,i)=>`<article class="analysis-card" data-analysis="${esc(card.id)}"><div class="analysis-label"><span class="analysis-index">${String(i+1).padStart(2,'0')}</span><h3>${esc(card.title)}</h3></div><div class="analysis-value">${esc(card.value)}</div><p class="analysis-body">${esc(card.body)}</p><p class="analysis-detail">${esc(card.note)}</p></article>`).join('');
     const selected=data.series.find(s=>s.group_id===group&&s.category===$('item').value);
     const points=(selected?.points||[]).filter(p=>p.period<=period);
     chart('trend',points.map(p=>p.period),points.map(p=>p.won));
